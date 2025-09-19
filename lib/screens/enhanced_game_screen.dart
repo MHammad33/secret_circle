@@ -1,0 +1,1263 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'dart:math' as math;
+import 'dart:async';
+import '../models/lobby.dart';
+import '../models/player.dart';
+
+/// Game event for activity tracking
+class GameEvent {
+  final String message;
+  final DateTime timestamp;
+  final String type; // info, action, vote, reveal
+  final Color? color;
+
+  GameEvent({
+    required this.message,
+    required this.timestamp,
+    required this.type,
+    this.color,
+  });
+}
+
+/// Enhanced Secret Circle game screen with immersive gameplay
+class EnhancedGameScreen extends StatefulWidget {
+  /// The lobby/game data
+  final Lobby lobby;
+  
+  /// Current player ID
+  final String currentPlayerId;
+
+  const EnhancedGameScreen({
+    super.key,
+    required this.lobby,
+    required this.currentPlayerId,
+  });
+
+  @override
+  State<EnhancedGameScreen> createState() => _EnhancedGameScreenState();
+}
+
+class _EnhancedGameScreenState extends State<EnhancedGameScreen>
+    with TickerProviderStateMixin {
+  late AnimationController _fadeController;
+  late AnimationController _pulseController;
+  late AnimationController _rotateController;
+  late AnimationController _atmosphereController;
+  late AnimationController _playerSelectController;
+  late AnimationController _phaseTransitionController;
+  late Animation<double> _fadeAnimation;
+  late Animation<double> _pulseAnimation;
+  late Animation<double> _rotateAnimation;
+  late Animation<double> _atmosphereAnimation;
+  late Animation<double> _playerSelectAnimation;
+  late Animation<double> _phaseTransitionAnimation;
+
+  // Enhanced game state
+  int _currentRound = 1;
+  String _gamePhase = 'Mystery'; // Mystery, Discussion, Voting, Reveal
+  List<GameEvent> _gameEvents = [];
+  Map<String, bool> _playerVotes = {};
+  String? _selectedPlayer;
+  bool _isNightPhase = false;
+  int _timeRemaining = 90;
+  Timer? _gameTimer;
+  String _mysteryText = "A secret lies within the circle...";
+  List<String> _playerRoles = [];
+  bool _isConnected = true;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    
+    _fadeController = AnimationController(
+      duration: const Duration(milliseconds: 1200),
+      vsync: this,
+    );
+    
+    _pulseController = AnimationController(
+      duration: const Duration(milliseconds: 2000),
+      vsync: this,
+    );
+    
+    _rotateController = AnimationController(
+      duration: const Duration(seconds: 20),
+      vsync: this,
+    );
+
+    _atmosphereController = AnimationController(
+      duration: const Duration(seconds: 8),
+      vsync: this,
+    );
+
+    _playerSelectController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    );
+
+    _phaseTransitionController = AnimationController(
+      duration: const Duration(milliseconds: 800),
+      vsync: this,
+    );
+    
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0)
+        .animate(CurvedAnimation(parent: _fadeController, curve: Curves.easeInOut));
+
+    _pulseAnimation = Tween<double>(begin: 0.8, end: 1.0)
+        .animate(CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut));
+
+    _rotateAnimation = Tween<double>(begin: 0.0, end: 1.0)
+        .animate(CurvedAnimation(parent: _rotateController, curve: Curves.linear));
+
+    _atmosphereAnimation = Tween<double>(begin: 0.0, end: 1.0)
+        .animate(CurvedAnimation(parent: _atmosphereController, curve: Curves.easeInOut));
+
+    _playerSelectAnimation = Tween<double>(begin: 1.0, end: 1.2)
+        .animate(CurvedAnimation(parent: _playerSelectController, curve: Curves.elasticOut));
+
+    _phaseTransitionAnimation = Tween<double>(begin: 0.0, end: 1.0)
+        .animate(CurvedAnimation(parent: _phaseTransitionController, curve: Curves.easeInOut));
+
+    _fadeController.forward();
+    _rotateController.repeat();
+    _atmosphereController.repeat(reverse: true);
+    
+    _initializeGame();
+  }
+
+  @override
+  void dispose() {
+    _gameTimer?.cancel();
+    _fadeController.dispose();
+    _pulseController.dispose();
+    _rotateController.dispose();
+    _atmosphereController.dispose();
+    _playerSelectController.dispose();
+    _phaseTransitionController.dispose();
+    super.dispose();
+  }
+
+  /// Initialize the game with dramatic entry
+  void _initializeGame() {
+    _assignRoles();
+    _addGameEvent("🌙 The circle gathers under moonlight...", "info", Colors.indigo);
+    _addGameEvent("🎭 Secret roles have been distributed", "info", Colors.purple);
+    
+    // Start with mystery phase
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) {
+        _startMysteryPhase();
+      }
+    });
+  }
+
+  /// Assign secret roles to players
+  void _assignRoles() {
+    final roles = ['🕵️ Detective', '🎭 Deceiver', '👁️ Observer', '🤐 Silent One'];
+    _playerRoles = List.generate(widget.lobby.players.length, (index) => 
+        roles[index % roles.length]);
+  }
+
+  /// Start the mystery phase with atmosphere
+  void _startMysteryPhase() {
+    _phaseTransitionController.reset();
+    _phaseTransitionController.forward();
+    
+    // Haptic feedback for phase change
+    HapticFeedback.mediumImpact();
+    
+    setState(() {
+      _gamePhase = 'Mystery';
+      _mysteryText = "Someone among you harbors a dark secret...";
+      _timeRemaining = 30;
+    });
+    
+    _pulseController.repeat(reverse: true);
+    _addGameEvent("🔍 The mystery begins...", "info", Colors.amber);
+    _startTimer();
+  }
+
+  /// Start the discussion phase
+  void _startDiscussionPhase() {
+    _phaseTransitionController.reset();
+    _phaseTransitionController.forward();
+    HapticFeedback.mediumImpact();
+    
+    setState(() {
+      _gamePhase = 'Discussion';
+      _timeRemaining = 90;
+    });
+    
+    _addGameEvent("💬 Discussion phase - Share your suspicions", "info", Colors.blue);
+    _startTimer();
+  }
+
+  /// Start the voting phase
+  void _startVotingPhase() {
+    _phaseTransitionController.reset();
+    _phaseTransitionController.forward();
+    HapticFeedback.heavyImpact();
+    
+    setState(() {
+      _gamePhase = 'Voting';
+      _timeRemaining = 60;
+      _selectedPlayer = null;
+    });
+    
+    _addGameEvent("🗳️ Voting phase - Choose wisely", "info", Colors.orange);
+    _startTimer();
+  }
+
+  /// Reveal phase with dramatic results
+  void _startRevealPhase() {
+    _phaseTransitionController.reset();
+    _phaseTransitionController.forward();
+    HapticFeedback.heavyImpact();
+    
+    setState(() {
+      _gamePhase = 'Reveal';
+      _timeRemaining = 30;
+    });
+    
+    _addGameEvent("🎭 The truth is revealed...", "reveal", Colors.red);
+    
+    // Simulate dramatic reveal
+    Future.delayed(const Duration(seconds: 2), () {
+      if (mounted) {
+        HapticFeedback.lightImpact();
+        _addGameEvent("⚡ The deceiver was among you!", "reveal", Colors.red);
+      }
+    });
+    
+    _startTimer();
+  }
+
+  /// Start phase timer
+  void _startTimer() {
+    _gameTimer?.cancel();
+    _gameTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      
+      setState(() {
+        _timeRemaining--;
+      });
+      
+      if (_timeRemaining <= 0) {
+        timer.cancel();
+        _nextPhase();
+      }
+    });
+  }
+
+  /// Move to next phase
+  void _nextPhase() {
+    switch (_gamePhase) {
+      case 'Mystery':
+        _startDiscussionPhase();
+        break;
+      case 'Discussion':
+        _startVotingPhase();
+        break;
+      case 'Voting':
+        _startRevealPhase();
+        break;
+      case 'Reveal':
+        _nextRound();
+        break;
+    }
+  }
+
+  /// Start next round
+  void _nextRound() {
+    setState(() {
+      _currentRound++;
+      _playerVotes.clear();
+    });
+    
+    _addGameEvent("🔄 Round $_currentRound begins", "info", Colors.green);
+    _startMysteryPhase();
+  }
+
+  /// Add game event to log
+  void _addGameEvent(String message, String type, Color? color) {
+    setState(() {
+      _gameEvents.insert(0, GameEvent(
+        message: message,
+        timestamp: DateTime.now(),
+        type: type,
+        color: color,
+      ));
+    });
+  }
+
+  /// Handle player selection
+  void _selectPlayer(String playerId) {
+    // Haptic feedback for selection
+    HapticFeedback.selectionClick();
+    
+    // Animate player selection
+    _playerSelectController.forward().then((_) {
+      _playerSelectController.reverse();
+    });
+    
+    setState(() {
+      _selectedPlayer = playerId;
+    });
+    
+    final player = widget.lobby.players.firstWhere((p) => p.id == playerId);
+    _addGameEvent("👉 You selected ${player.name}", "action", Colors.purple);
+  }
+
+  /// Cast vote
+  void _castVote() {
+    if (_selectedPlayer == null) return;
+    
+    setState(() {
+      _playerVotes[widget.currentPlayerId] = true;
+    });
+    
+    final selectedPlayer = widget.lobby.players.firstWhere((p) => p.id == _selectedPlayer);
+    _addGameEvent("🗳️ You voted for ${selectedPlayer.name}", "vote", Colors.orange);
+    
+    // Simulate other players voting
+    _simulateOtherVotes();
+  }
+
+  /// Simulate other players voting
+  void _simulateOtherVotes() {
+    final otherPlayers = widget.lobby.players
+        .where((p) => p.id != widget.currentPlayerId)
+        .toList();
+    
+    for (int i = 0; i < otherPlayers.length; i++) {
+      Future.delayed(Duration(seconds: 1 + i), () {
+        if (mounted && _gamePhase == 'Voting') {
+          setState(() {
+            _playerVotes[otherPlayers[i].id] = true;
+          });
+          
+          _addGameEvent("${otherPlayers[i].name} has voted", "vote", Colors.grey);
+          
+          // Check if all voted
+          if (_playerVotes.length >= widget.lobby.players.length) {
+            _gameTimer?.cancel();
+            Future.delayed(const Duration(seconds: 1), () {
+              if (mounted) _startRevealPhase();
+            });
+          }
+        }
+      });
+    }
+  }
+
+  /// Get current player
+  Player? _getCurrentPlayer() {
+    try {
+      return widget.lobby.players.firstWhere((p) => p.id == widget.currentPlayerId);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Calculate player position around circle with responsive design
+  Offset _getPlayerPosition(int index, double radius, Size screenSize) {
+    // Adjust center based on screen size and orientation
+    final isLandscape = screenSize.width > screenSize.height;
+    final centerY = isLandscape 
+        ? screenSize.height / 2 
+        : screenSize.height / 2 - 60;
+    
+    final center = Offset(screenSize.width / 2, centerY);
+    final angle = (2 * math.pi * index) / widget.lobby.players.length - (math.pi / 2);
+    
+    return Offset(
+      center.dx + radius * math.cos(angle),
+      center.dy + radius * math.sin(angle),
+    );
+  }
+
+  /// End game
+  void _endGame() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('🎭 End Game'),
+        content: const Text('Are you sure you want to leave the circle?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Stay'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).pop();
+            },
+            child: Text('Leave Circle', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final screenSize = MediaQuery.of(context).size;
+
+    return FadeTransition(
+      opacity: _fadeAnimation,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment.center,
+              radius: 1.5,
+              colors: [
+                Colors.indigo.withOpacity(0.3),
+                Colors.purple.withOpacity(0.2),
+                Colors.black.withOpacity(0.8),
+                Colors.black,
+              ],
+            ),
+          ),
+          child: AnimatedBuilder(
+            animation: _atmosphereAnimation,
+            builder: (context, child) {
+              return Container(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment.center,
+                    radius: 1.0 + (_atmosphereAnimation.value * 0.5),
+                    colors: [
+                      Colors.amber.withOpacity(0.1 * _atmosphereAnimation.value),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      // Enhanced header
+                      _buildGameHeader(theme, colorScheme),
+                      
+                      // Connection status indicator
+                      if (!_isConnected || _errorMessage != null)
+                        _buildConnectionStatus(theme),
+                      
+                      // Main game area
+                      Expanded(
+                        child: _buildGameArea(screenSize, theme, colorScheme),
+                      ),
+                      
+                      // Enhanced controls
+                      _buildGameControls(theme, colorScheme),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Build enhanced game header
+  Widget _buildGameHeader(ThemeData theme, ColorScheme colorScheme) {
+    return Semantics(
+      container: true,
+      label: 'Game header with lobby information and timer',
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            // Close button
+            Semantics(
+              button: true,
+              label: 'Leave game and return to lobby',
+              child: IconButton(
+                onPressed: _endGame,
+                icon: Icon(Icons.close_rounded, color: Colors.white70),
+                tooltip: 'Leave Circle',
+              ),
+            ),
+          
+          const SizedBox(width: 16),
+          
+          // Game info
+          Expanded(
+            child: Semantics(
+              label: 'Game information: ${widget.lobby.name}, Round $_currentRound, $_gamePhase phase',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '🎭 ${widget.lobby.name}',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    semanticsLabel: 'Lobby: ${widget.lobby.name}',
+                  ),
+                  Text(
+                    'Round $_currentRound • $_gamePhase',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white70,
+                    ),
+                    semanticsLabel: 'Round $_currentRound, $_gamePhase phase',
+                  ),
+                ],
+              ),
+            ),
+          ),
+          
+          // Timer
+          Semantics(
+            label: 'Phase timer: $_timeRemaining seconds remaining',
+            liveRegion: true,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                color: _getPhaseColor().withOpacity(0.2),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _getPhaseColor(), width: 2),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.timer_rounded, color: _getPhaseColor(), size: 18),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${_timeRemaining}s',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: _getPhaseColor(),
+                      fontWeight: FontWeight.w700,
+                    ),
+                    semanticsLabel: '$_timeRemaining seconds remaining',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+    );
+  }
+
+  /// Build connection status indicator
+  Widget _buildConnectionStatus(ThemeData theme) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: _isConnected ? Colors.orange.withOpacity(0.2) : Colors.red.withOpacity(0.2),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: _isConnected ? Colors.orange : Colors.red,
+          width: 1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            _isConnected ? Icons.warning_rounded : Icons.wifi_off_rounded,
+            color: _isConnected ? Colors.orange : Colors.red,
+            size: 16,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              _errorMessage ?? (_isConnected ? 'Connection unstable' : 'Disconnected'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: _isConnected ? Colors.orange : Colors.red,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Build enhanced game area with mystical circle
+  Widget _buildGameArea(Size screenSize, ThemeData theme, ColorScheme colorScheme) {
+    // Responsive radius calculation
+    final isLandscape = screenSize.width > screenSize.height;
+    final baseSize = isLandscape ? screenSize.height : screenSize.width;
+    final radius = math.min(baseSize * 0.32, 180.0); // Max radius for large screens
+    
+    return Stack(
+      children: [
+        // Mystical background effects
+        AnimatedBuilder(
+          animation: _rotateAnimation,
+          builder: (context, child) {
+            return Transform.rotate(
+              angle: _rotateAnimation.value * 2 * math.pi,
+              child: Container(
+                width: radius * 2.5,
+                height: radius * 2.5,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      Colors.transparent,
+                      _getPhaseColor().withOpacity(0.1),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        
+        // Central circle
+        Center(
+          child: AnimatedBuilder(
+            animation: _pulseAnimation,
+            builder: (context, child) {
+              return Transform.scale(
+                scale: _pulseAnimation.value,
+                child: Container(
+                  width: radius * 2,
+                  height: radius * 2,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        _getPhaseColor().withOpacity(0.1),
+                        _getPhaseColor().withOpacity(0.05),
+                        Colors.transparent,
+                      ],
+                    ),
+                    border: Border.all(
+                      color: _getPhaseColor().withOpacity(0.3),
+                      width: 3,
+                    ),
+                  ),
+                  child: Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 40,
+                          color: _getPhaseColor().withOpacity(0.7),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Secret Circle',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: Colors.white70,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: _getPhaseColor().withOpacity(0.2),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _gamePhase,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: _getPhaseColor(),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        
+        // Players around the circle
+        ...widget.lobby.players.asMap().entries.map((entry) {
+          final index = entry.key;
+          final player = entry.value;
+          final position = _getPlayerPosition(index, radius + 80, screenSize);
+          final isCurrentPlayer = player.id == widget.currentPlayerId;
+          final isSelected = _selectedPlayer == player.id;
+          final hasVoted = _playerVotes.containsKey(player.id);
+          
+          return Positioned(
+            left: position.dx - 40,
+            top: position.dy - 40,
+            child: _buildEnhancedPlayerAvatar(
+              player, isCurrentPlayer, isSelected, hasVoted, theme, index,
+            ),
+          );
+        }).toList(),
+        
+        // Mystery text overlay
+        if (_gamePhase == 'Mystery')
+          Positioned(
+            bottom: 100,
+            left: 20,
+            right: 20,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.amber.withOpacity(0.3)),
+                ),
+                child: Text(
+                  _mysteryText,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: Colors.amber,
+                    fontStyle: FontStyle.italic,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+
+        // Phase transition overlay
+        AnimatedBuilder(
+          animation: _phaseTransitionAnimation,
+          builder: (context, child) {
+            if (_phaseTransitionAnimation.value == 0.0) return const SizedBox.shrink();
+            
+            return Positioned.fill(
+              child: Container(
+                color: Colors.black.withOpacity(0.8 * _phaseTransitionAnimation.value),
+                child: Center(
+                  child: Transform.scale(
+                    scale: _phaseTransitionAnimation.value,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+                      decoration: BoxDecoration(
+                        color: _getPhaseColor().withOpacity(0.9),
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: _getPhaseColor().withOpacity(0.5),
+                            blurRadius: 30,
+                            spreadRadius: 10,
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _getPhaseIcon(),
+                            size: 48,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _gamePhase,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Build enhanced player avatar
+  Widget _buildEnhancedPlayerAvatar(
+    Player player, bool isCurrentPlayer, bool isSelected, bool hasVoted, 
+    ThemeData theme, int index,
+  ) {
+    final role = _playerRoles.length > index ? _playerRoles[index] : '🎭';
+    final canSelect = _gamePhase == 'Voting' && !isCurrentPlayer;
+    
+    return Semantics(
+      button: canSelect,
+      enabled: canSelect,
+      label: isCurrentPlayer 
+        ? 'You: ${player.name}, Role: $role'
+        : canSelect
+          ? 'Select ${player.name} for voting${isSelected ? ', currently selected' : ''}'
+          : '${player.name}${hasVoted ? ', has voted' : ''}',
+      child: GestureDetector(
+        onTap: canSelect ? () => _selectPlayer(player.id) : null,
+        child: AnimatedBuilder(
+          animation: _playerSelectAnimation,
+          builder: (context, child) {
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              width: 80,
+              height: 100,
+              transform: isSelected 
+                ? (Matrix4.identity()..scale(_playerSelectAnimation.value))
+                : Matrix4.identity(),
+              child: Column(
+                children: [
+                  // Enhanced avatar
+                  Container(
+                    width: 60,
+                    height: 60,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: isCurrentPlayer
+                            ? [Colors.amber, Colors.orange]
+                            : isSelected
+                                ? [Colors.red, Colors.pink]
+                                : [Colors.indigo, Colors.purple],
+                      ),
+                      border: Border.all(
+                        color: hasVoted ? Colors.green : Colors.white30,
+                        width: isSelected ? 4 : 2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: (isCurrentPlayer ? Colors.amber : Colors.indigo)
+                              .withOpacity(0.5),
+                          blurRadius: isSelected ? 20 : 10,
+                          spreadRadius: isSelected ? 2 : 0,
+                        ),
+                      ],
+                    ),
+                    child: Stack(
+                      children: [
+                        Center(
+                          child: Text(
+                            player.name.isNotEmpty ? player.name[0].toUpperCase() : '?',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        
+                        // Vote indicator
+                        if (hasVoted)
+                          Positioned(
+                            bottom: -2,
+                            right: -2,
+                            child: Container(
+                              width: 20,
+                              height: 20,
+                              decoration: BoxDecoration(
+                                color: Colors.green,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white, width: 2),
+                              ),
+                              child: Icon(Icons.check, size: 12, color: Colors.white),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  
+                  const SizedBox(height: 6),
+                  
+                  // Player name and role
+                  Text(
+                    player.name,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: isCurrentPlayer ? Colors.amber : Colors.white70,
+                      fontWeight: isCurrentPlayer ? FontWeight.w600 : FontWeight.normal,
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  
+                  if (isCurrentPlayer)
+                    Text(
+                      role,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: Colors.amber,
+                        fontSize: 10,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Build enhanced game controls with responsive design
+  Widget _buildGameControls(ThemeData theme, ColorScheme colorScheme) {
+    final screenSize = MediaQuery.of(context).size;
+    final isSmallScreen = screenSize.height < 600;
+    
+    return Container(
+      margin: EdgeInsets.all(isSmallScreen ? 12 : 16),
+      padding: EdgeInsets.all(isSmallScreen ? 16 : 20),
+      decoration: BoxDecoration(
+        color: Colors.black87,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: _getPhaseColor().withOpacity(0.3)),
+        boxShadow: [
+          BoxShadow(
+            color: _getPhaseColor().withOpacity(0.2),
+            blurRadius: 20,
+            spreadRadius: 2,
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Phase-specific actions
+          _buildPhaseActions(theme),
+          
+          const SizedBox(height: 16),
+          
+          // Game events log with responsive height
+          Container(
+            height: isSmallScreen ? 100 : 120,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: Semantics(
+              label: 'Game activity log',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '📜 Circle Chronicles',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.builder(
+                      reverse: true,
+                      itemCount: _gameEvents.length,
+                      itemBuilder: (context, index) {
+                        final event = _gameEvents[index];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            event.message,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: event.color ?? Colors.white60,
+                              fontSize: isSmallScreen ? 11 : 12,
+                            ),
+                            semanticsLabel: event.message,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Build phase-specific action buttons
+  Widget _buildPhaseActions(ThemeData theme) {
+    switch (_gamePhase) {
+      case 'Mystery':
+        return Column(
+          children: [
+            // Phase instruction
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.amber.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.lightbulb_outline, color: Colors.amber, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Study the circle. Someone harbors a secret...',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.amber,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    label: 'Contemplate the mystery and observe other players',
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        _addGameEvent("🤔 You pondered the mystery...", "action", Colors.amber);
+                      },
+                      icon: Icon(Icons.psychology_rounded),
+                      label: Text('Contemplate'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber.withOpacity(0.2),
+                        foregroundColor: Colors.amber,
+                        side: BorderSide(color: Colors.amber),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+        
+      case 'Discussion':
+        return Column(
+          children: [
+            // Phase instruction
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blue.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.forum_outlined, color: Colors.blue, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Share suspicions and gather information from others',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.blue,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    label: 'Share your thoughts and suspicions with other players',
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        _addGameEvent("💬 You shared your thoughts", "action", Colors.blue);
+                      },
+                      icon: Icon(Icons.chat_rounded),
+                      label: Text('Speak'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue.withOpacity(0.2),
+                        foregroundColor: Colors.blue,
+                        side: BorderSide(color: Colors.blue),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    label: 'Observe other players carefully for clues',
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        _addGameEvent("👁️ You observed carefully", "action", Colors.purple);
+                      },
+                      icon: Icon(Icons.visibility_rounded),
+                      label: Text('Observe'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.purple.withOpacity(0.2),
+                        foregroundColor: Colors.purple,
+                        side: BorderSide(color: Colors.purple),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+        
+      case 'Voting':
+        return Column(
+          children: [
+            // Phase instruction
+            if (_selectedPlayer == null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.orange.withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.touch_app_outlined, color: Colors.orange, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Tap a player above to select them for voting',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: Colors.orange,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            
+            if (_selectedPlayer != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.red.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.red.withOpacity(0.3)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.how_to_vote_rounded, color: Colors.red),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Selected: ${widget.lobby.players.firstWhere((p) => p.id == _selectedPlayer).name}',
+                        style: theme.textTheme.bodyMedium?.copyWith(color: Colors.red),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            
+            const SizedBox(height: 12),
+            
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    label: _playerVotes.containsKey(widget.currentPlayerId) 
+                        ? 'Vote has been cast'
+                        : _selectedPlayer != null
+                          ? 'Cast your vote for ${widget.lobby.players.firstWhere((p) => p.id == _selectedPlayer).name}'
+                          : 'Select a player first to cast your vote',
+                    child: ElevatedButton.icon(
+                      onPressed: _selectedPlayer != null && !_playerVotes.containsKey(widget.currentPlayerId)
+                          ? () {
+                              HapticFeedback.heavyImpact();
+                              _castVote();
+                            }
+                          : null,
+                      icon: Icon(Icons.how_to_vote_rounded),
+                      label: Text(_playerVotes.containsKey(widget.currentPlayerId) 
+                          ? 'Vote Cast' 
+                          : 'Cast Vote'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _playerVotes.containsKey(widget.currentPlayerId)
+                            ? Colors.green.withOpacity(0.2)
+                            : Colors.orange.withOpacity(0.2),
+                        foregroundColor: _playerVotes.containsKey(widget.currentPlayerId)
+                            ? Colors.green
+                            : Colors.orange,
+                        side: BorderSide(color: _playerVotes.containsKey(widget.currentPlayerId)
+                            ? Colors.green
+                            : Colors.orange),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+        
+      default:
+        return Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _nextPhase,
+                icon: Icon(Icons.skip_next_rounded),
+                label: Text('Continue'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _getPhaseColor().withOpacity(0.2),
+                  foregroundColor: _getPhaseColor(),
+                  side: BorderSide(color: _getPhaseColor()),
+                ),
+              ),
+            ),
+          ],
+        );
+    }
+  }
+
+  /// Get color for current phase
+  Color _getPhaseColor() {
+    switch (_gamePhase) {
+      case 'Mystery':
+        return Colors.amber;
+      case 'Discussion':
+        return Colors.blue;
+      case 'Voting':
+        return Colors.orange;
+      case 'Reveal':
+        return Colors.red;
+      default:
+        return Colors.indigo;
+    }
+  }
+
+  /// Get icon for current phase
+  IconData _getPhaseIcon() {
+    switch (_gamePhase) {
+      case 'Mystery':
+        return Icons.search_rounded;
+      case 'Discussion':
+        return Icons.forum_rounded;
+      case 'Voting':
+        return Icons.how_to_vote_rounded;
+      case 'Reveal':
+        return Icons.visibility_rounded;
+      default:
+        return Icons.circle_outlined;
+    }
+  }
+}
