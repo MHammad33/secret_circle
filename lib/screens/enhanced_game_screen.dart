@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:async';
 import '../models/lobby.dart';
 import '../models/player.dart';
+import '../utils/game_logic.dart';
 
 /// Game event for activity tracking
 class GameEvent {
@@ -55,17 +56,20 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
 
   // Enhanced game state
   int _currentRound = 1;
+  final int _totalRounds = 5;
   String _gamePhase = 'Mystery'; // Mystery, Discussion, Voting, Reveal
   List<GameEvent> _gameEvents = [];
-  Map<String, bool> _playerVotes = {};
+  Map<String, String> _playerVotes = {}; // voterId -> votedPlayerId
   String? _selectedPlayer;
   bool _isNightPhase = false;
   int _timeRemaining = 90;
   Timer? _gameTimer;
   String _mysteryText = "A secret lies within the circle...";
-  List<String> _playerRoles = [];
+  List<RoundSetup> _roundSetups = [];
   bool _isConnected = true;
   String? _errorMessage;
+  bool _gameEnded = false;
+  String? _gameResult; // "imposter_caught" or "imposter_wins"
 
   @override
   void initState() {
@@ -140,23 +144,22 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
 
   /// Initialize the game with dramatic entry
   void _initializeGame() {
-    _assignRoles();
+    // Generate round setups with imposter assignments
+    _roundSetups = GameLogic.generateRoundSetups(
+      players: widget.lobby.players,
+      submittedWords: widget.lobby.submittedWords,
+      totalRounds: _totalRounds,
+    );
+    
     _addGameEvent("🌙 The circle gathers under moonlight...", "info", Colors.indigo);
     _addGameEvent("🎭 Secret roles have been distributed", "info", Colors.purple);
     
-    // Start with mystery phase
-    Future.delayed(const Duration(seconds: 2), () {
+    // Show word reveal dialog for first round
+    Future.delayed(const Duration(seconds: 1), () {
       if (mounted) {
-        _startMysteryPhase();
+        _showWordRevealDialog();
       }
     });
-  }
-
-  /// Assign secret roles to players
-  void _assignRoles() {
-    final roles = ['🕵️ Detective', '🎭 Deceiver', '👁️ Observer', '🤐 Silent One'];
-    _playerRoles = List.generate(widget.lobby.players.length, (index) => 
-        roles[index % roles.length]);
   }
 
   /// Start the mystery phase with atmosphere
@@ -222,15 +225,65 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     
     _addGameEvent("🎭 The truth is revealed...", "reveal", Colors.red);
     
-    // Simulate dramatic reveal
+    // Check voting results
     Future.delayed(const Duration(seconds: 2), () {
       if (mounted) {
-        HapticFeedback.lightImpact();
-        _addGameEvent("⚡ The deceiver was among you!", "reveal", Colors.red);
+        _checkVotingResults();
       }
     });
     
     _startTimer();
+  }
+  
+  /// Check voting results and determine if imposter was caught
+  void _checkVotingResults() {
+    if (_playerVotes.isEmpty) {
+      _addGameEvent("⚠️ No votes were cast!", "reveal", Colors.orange);
+      return;
+    }
+    
+    // Get most voted player
+    final mostVotedPlayer = GameLogic.getMostVotedPlayer(votes: _playerVotes);
+    
+    if (mostVotedPlayer == null) {
+      _addGameEvent("⚠️ No clear majority!", "reveal", Colors.orange);
+      return;
+    }
+    
+    // Check if voted player is the imposter
+    final isImposter = GameLogic.isVotedPlayerImposter(
+      roundSetups: _roundSetups,
+      roundNumber: _currentRound,
+      votedPlayerId: mostVotedPlayer,
+    );
+    
+    final votedPlayerName = widget.lobby.players
+        .firstWhere((p) => p.id == mostVotedPlayer)
+        .name;
+    
+    HapticFeedback.heavyImpact();
+    
+    if (isImposter) {
+      // Imposter was caught - players win!
+      _addGameEvent("✅ $votedPlayerName was the imposter!", "reveal", Colors.green);
+      _addGameEvent("🎉 The group wins!", "reveal", Colors.green);
+      
+      setState(() {
+        _gameEnded = true;
+        _gameResult = "imposter_caught";
+      });
+      
+      // Show end game dialog
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted) {
+          _showEndGameDialog(playerWin: true, imposterName: votedPlayerName);
+        }
+      });
+    } else {
+      // Wrong player voted out
+      _addGameEvent("❌ $votedPlayerName was NOT the imposter!", "reveal", Colors.red);
+      _addGameEvent("😈 The imposter remains hidden...", "reveal", Colors.red);
+    }
   }
 
   /// Start phase timer
@@ -273,13 +326,49 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
 
   /// Start next round
   void _nextRound() {
+    // Check if game should end (imposter wins after all rounds)
+    if (_currentRound >= _totalRounds && !_gameEnded) {
+      _addGameEvent("😈 The imposter survived all rounds!", "reveal", Colors.red);
+      _addGameEvent("🎭 The imposter wins!", "reveal", Colors.red);
+      
+      final imposterId = GameLogic.getImposterForRound(
+        roundSetups: _roundSetups,
+        roundNumber: _currentRound,
+      );
+      
+      final imposterName = imposterId != null
+          ? widget.lobby.players.firstWhere((p) => p.id == imposterId).name
+          : "Unknown";
+      
+      setState(() {
+        _gameEnded = true;
+        _gameResult = "imposter_wins";
+      });
+      
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted) {
+          _showEndGameDialog(playerWin: false, imposterName: imposterName);
+        }
+      });
+      return;
+    }
+    
+    if (_gameEnded) return; // Don't continue if game ended
+    
     setState(() {
       _currentRound++;
       _playerVotes.clear();
+      _selectedPlayer = null;
     });
     
     _addGameEvent("🔄 Round $_currentRound begins", "info", Colors.green);
-    _startMysteryPhase();
+    
+    // Show word reveal for new round
+    Future.delayed(const Duration(seconds: 1), () {
+      if (mounted) {
+        _showWordRevealDialog();
+      }
+    });
   }
 
   /// Add game event to log
@@ -317,7 +406,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     if (_selectedPlayer == null) return;
     
     setState(() {
-      _playerVotes[widget.currentPlayerId] = true;
+      _playerVotes[widget.currentPlayerId] = _selectedPlayer!;
     });
     
     final selectedPlayer = widget.lobby.players.firstWhere((p) => p.id == _selectedPlayer);
@@ -329,6 +418,15 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
 
   /// Simulate other players voting
   void _simulateOtherVotes() {
+    // Use game logic to simulate AI votes
+    final aiVotes = GameLogic.simulateAIVotes(
+      players: widget.lobby.players,
+      currentPlayerId: widget.currentPlayerId,
+      currentPlayerVote: _selectedPlayer,
+      roundNumber: _currentRound,
+      roundSetups: _roundSetups,
+    );
+    
     final otherPlayers = widget.lobby.players
         .where((p) => p.id != widget.currentPlayerId)
         .toList();
@@ -336,18 +434,23 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     for (int i = 0; i < otherPlayers.length; i++) {
       Future.delayed(Duration(seconds: 1 + i), () {
         if (mounted && _gamePhase == 'Voting') {
-          setState(() {
-            _playerVotes[otherPlayers[i].id] = true;
-          });
+          final playerId = otherPlayers[i].id;
+          final votedFor = aiVotes[playerId];
           
-          _addGameEvent("${otherPlayers[i].name} has voted", "vote", Colors.grey);
-          
-          // Check if all voted
-          if (_playerVotes.length >= widget.lobby.players.length) {
-            _gameTimer?.cancel();
-            Future.delayed(const Duration(seconds: 1), () {
-              if (mounted) _startRevealPhase();
+          if (votedFor != null) {
+            setState(() {
+              _playerVotes[playerId] = votedFor;
             });
+            
+            _addGameEvent("${otherPlayers[i].name} has voted", "vote", Colors.grey);
+            
+            // Check if all voted
+            if (_playerVotes.length >= widget.lobby.players.length) {
+              _gameTimer?.cancel();
+              Future.delayed(const Duration(seconds: 1), () {
+                if (mounted) _startRevealPhase();
+              });
+            }
           }
         }
       });
@@ -1259,5 +1362,313 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
       default:
         return Icons.circle_outlined;
     }
+  }
+
+  /// Show word reveal dialog for current round
+  void _showWordRevealDialog() {
+    final playerWord = GameLogic.getPlayerWordForRound(
+      roundSetups: _roundSetups,
+      roundNumber: _currentRound,
+      playerId: widget.currentPlayerId,
+    );
+
+    final isImposter = GameLogic.isPlayerImposterInRound(
+      roundSetups: _roundSetups,
+      roundNumber: _currentRound,
+      playerId: widget.currentPlayerId,
+    );
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _WordRevealDialog(
+        isImposter: isImposter,
+        word: playerWord ?? '',
+        roundNumber: _currentRound,
+        onDismiss: () {
+          Navigator.of(context).pop();
+          _startMysteryPhase();
+        },
+      ),
+    );
+  }
+
+  /// Show end game dialog
+  void _showEndGameDialog({required bool playerWin, required String imposterName}) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              playerWin ? Icons.celebration_rounded : Icons.warning_rounded,
+              color: playerWin ? Colors.green : Colors.red,
+              size: 32,
+            ),
+            const SizedBox(width: 12),
+            Text(playerWin ? 'Victory!' : 'Game Over'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              playerWin
+                  ? 'The group successfully identified the imposter!'
+                  : 'The imposter survived all rounds!',
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: playerWin
+                    ? Colors.green.withOpacity(0.1)
+                    : Colors.red.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: playerWin ? Colors.green : Colors.red,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.person_rounded,
+                    color: playerWin ? Colors.green : Colors.red,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Imposter: $imposterName',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: playerWin ? Colors.green : Colors.red,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).pop(); // Return to lobby/home
+            },
+            child: const Text('Leave'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).pop(); // Return to lobby/home
+            },
+            child: const Text('Back to Lobby'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Word reveal dialog widget (inline version)
+class _WordRevealDialog extends StatefulWidget {
+  final bool isImposter;
+  final String word;
+  final int roundNumber;
+  final VoidCallback onDismiss;
+
+  const _WordRevealDialog({
+    required this.isImposter,
+    required this.word,
+    required this.roundNumber,
+    required this.onDismiss,
+  });
+
+  @override
+  State<_WordRevealDialog> createState() => _WordRevealDialogState();
+}
+
+class _WordRevealDialogState extends State<_WordRevealDialog>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _scaleAnimation;
+  int _countdown = 5;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 600),
+      vsync: this,
+    );
+
+    _scaleAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.elasticOut),
+    );
+
+    _controller.forward();
+    HapticFeedback.heavyImpact();
+
+    _startCountdown();
+  }
+
+  void _startCountdown() {
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      setState(() {
+        _countdown--;
+      });
+
+      if (_countdown <= 0) {
+        timer.cancel();
+        _dismiss();
+      }
+    });
+  }
+
+  void _dismiss() {
+    _controller.reverse().then((_) {
+      if (mounted) {
+        widget.onDismiss();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return WillPopScope(
+      onWillPop: () async => false,
+      child: Material(
+        color: Colors.black.withOpacity(0.9),
+        child: ScaleTransition(
+          scale: _scaleAnimation,
+          child: Center(
+            child: Container(
+              margin: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(32),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: widget.isImposter
+                      ? [Colors.red.withOpacity(0.9), Colors.deepOrange.withOpacity(0.9)]
+                      : [Colors.indigo.withOpacity(0.9), Colors.purple.withOpacity(0.9)],
+                ),
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: (widget.isImposter ? Colors.red : Colors.indigo).withOpacity(0.5),
+                    blurRadius: 30,
+                    spreadRadius: 10,
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'Round ${widget.roundNumber}',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Icon(
+                    widget.isImposter ? Icons.warning_rounded : Icons.auto_awesome_rounded,
+                    size: 80,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    widget.isImposter ? 'You are the' : 'Your word is',
+                    style: theme.textTheme.titleLarge?.copyWith(color: Colors.white70),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.white.withOpacity(0.5), width: 2),
+                    ),
+                    child: Text(
+                      widget.isImposter ? 'IMPOSTER' : widget.word,
+                      style: theme.textTheme.displaySmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: widget.isImposter ? 4 : 2,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    widget.isImposter
+                        ? 'Blend in with the group.\nDon\'t let them discover you!'
+                        : 'Discuss with others.\nFind the imposter!',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: Colors.white.withOpacity(0.9),
+                      fontStyle: FontStyle.italic,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 32),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.timer_rounded, color: Colors.white70, size: 20),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Starting in $_countdown...',
+                        style: theme.textTheme.bodyMedium?.copyWith(color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: _dismiss,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white, width: 2),
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                      ),
+                      child: const Text('Got it!', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

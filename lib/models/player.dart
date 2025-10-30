@@ -2,19 +2,19 @@
 class Player {
   /// Unique identifier for the player
   final String id;
-  
+
   /// Display name of the player
   final String name;
-  
+
   /// URL or asset path for the player's avatar image
   final String avatarUrl;
-  
+
   /// Whether the player is ready to start the game
   final bool isReady;
-  
+
   /// Whether this player is the lobby host
   final bool isHost;
-  
+
   /// Player's current status (online, away, etc.)
   final PlayerStatus status;
 
@@ -55,8 +55,6 @@ class Player {
       'isReady': isReady,
       'isHost': isHost,
       'status': status.name,
-      'submittedWords': submittedWords,
-      'roundSetups': roundSetups.map((roundSetup) => roundSetup.toJson()).toList(),
     };
   }
 
@@ -94,13 +92,13 @@ class Player {
 enum PlayerStatus {
   /// Player is online and active
   online,
-  
+
   /// Player is away from keyboard
   away,
-  
+
   /// Player is offline
   offline,
-  
+
   /// Player is in another game
   inGame,
 }

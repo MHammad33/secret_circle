@@ -5,6 +5,7 @@ import '../widgets/lobby_info_card.dart';
 import '../widgets/animated_player_card.dart';
 import '../widgets/pulsing_start_button.dart';
 import 'enhanced_game_screen.dart';
+import 'word_submission_screen.dart';
 
 /// Main lobby dashboard screen with player grid and game controls
 class LobbyScreen extends StatefulWidget {
@@ -259,12 +260,23 @@ class _LobbyScreenState extends State<LobbyScreen>
     if (_currentLobby.canStartGame) {
       setState(() => _isAutoStarting = false);
       
-      // Navigate to enhanced game screen
+      // Navigate to word submission screen first
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (context) => EnhancedGameScreen(
+          builder: (context) => WordSubmissionScreen(
             lobby: _currentLobby,
             currentPlayerId: widget.currentPlayerId,
+            onAllWordsSubmitted: (updatedLobby) {
+              // Navigate to game with updated lobby
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(
+                  builder: (context) => EnhancedGameScreen(
+                    lobby: updatedLobby,
+                    currentPlayerId: widget.currentPlayerId,
+                  ),
+                ),
+              );
+            },
           ),
         ),
       );

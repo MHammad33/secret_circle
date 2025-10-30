@@ -21,7 +21,7 @@ class Lobby {
   final List<Player> players;
 
   // List of words submitted by players
-  final Map<String, List<String>> submittedWords;
+  final Map<String, String> submittedWords;
 
   // List of round setups
   final List<RoundSetup> roundSetups;
@@ -81,7 +81,7 @@ class Lobby {
     bool? isGameStarted,
     LobbyStatus? status,
     DateTime? createdAt,
-    Map<String, List<String>>? submittedWords,
+    Map<String, String>? submittedWords,
     List<RoundSetup>? roundSetups,
   }) {
     return Lobby(
@@ -167,6 +167,8 @@ class Lobby {
         orElse: () => LobbyStatus.waiting,
       ),
       createdAt: DateTime.parse(json['createdAt'] as String),
+      submittedWords: (json['submittedWords'] as Map<String, dynamic>?)?.map((k, v) => MapEntry(k, v as String)) ?? {},
+      roundSetups: (json['roundSetups'] as List<dynamic>?)?.map((r) => RoundSetup.fromJson(r as Map<String, dynamic>)).toList() ?? [],
     );
   }
 
