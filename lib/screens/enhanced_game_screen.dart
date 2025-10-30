@@ -894,7 +894,13 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     Player player, bool isCurrentPlayer, bool isSelected, bool hasVoted, 
     ThemeData theme, int index,
   ) {
-    final role = _playerRoles.length > index ? _playerRoles[index] : '🎭';
+    // Check if player is imposter in current round for display purposes
+    final isImposterInRound = GameLogic.isPlayerImposterInRound(
+      roundSetups: _roundSetups,
+      roundNumber: _currentRound,
+      playerId: player.id,
+    );
+    final role = isCurrentPlayer && isImposterInRound ? '🎭' : '';
     final canSelect = _gamePhase == 'Voting' && !isCurrentPlayer;
     
     return Semantics(
