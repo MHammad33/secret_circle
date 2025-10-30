@@ -5,6 +5,7 @@ import 'dart:async';
 import '../models/lobby.dart';
 import '../models/player.dart';
 import '../utils/game_logic.dart';
+import '../widgets/hint_submission_dialog.dart';
 
 /// Game event for activity tracking
 class GameEvent {
@@ -57,9 +58,10 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   // Enhanced game state
   int _currentRound = 1;
   final int _totalRounds = 5;
-  String _gamePhase = 'Mystery'; // Mystery, Discussion, Voting, Reveal
+  String _gamePhase = 'HintSubmission'; // HintSubmission, Discussion, Voting, Reveal
   List<GameEvent> _gameEvents = [];
   Map<String, String> _playerVotes = {}; // voterId -> votedPlayerId
+  Map<String, String> _playerHints = {}; // playerId -> hint
   String? _selectedPlayer;
   bool _isNightPhase = false;
   int _timeRemaining = 90;
@@ -309,7 +311,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   /// Move to next phase
   void _nextPhase() {
     switch (_gamePhase) {
-      case 'Mystery':
+      case 'HintSubmission':
         _startDiscussionPhase();
         break;
       case 'Discussion':
@@ -358,6 +360,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     setState(() {
       _currentRound++;
       _playerVotes.clear();
+      _playerHints.clear();
       _selectedPlayer = null;
     });
     
@@ -468,13 +471,10 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
 
   /// Calculate player position around circle with responsive design
   Offset _getPlayerPosition(int index, double radius, Size screenSize) {
-    // Adjust center based on screen size and orientation
-    final isLandscape = screenSize.width > screenSize.height;
-    final centerY = isLandscape 
-        ? screenSize.height / 2 
-        : screenSize.height / 2 - 60;
+    // Use center of available space
+    final center = Offset(screenSize.width / 2, screenSize.height / 2);
     
-    final center = Offset(screenSize.width / 2, centerY);
+    // Calculate angle, starting from top (90 degrees offset)
     final angle = (2 * math.pi * index) / widget.lobby.players.length - (math.pi / 2);
     
     return Offset(
@@ -701,29 +701,34 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     final radius = math.min(baseSize * 0.32, 180.0); // Max radius for large screens
     
     return Stack(
+      alignment: Alignment.center,
       children: [
         // Mystical background effects
-        AnimatedBuilder(
-          animation: _rotateAnimation,
-          builder: (context, child) {
-            return Transform.rotate(
-              angle: _rotateAnimation.value * 2 * math.pi,
-              child: Container(
-                width: radius * 2.5,
-                height: radius * 2.5,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      Colors.transparent,
-                      _getPhaseColor().withOpacity(0.1),
-                      Colors.transparent,
-                    ],
+        Positioned.fill(
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _rotateAnimation,
+              builder: (context, child) {
+                return Transform.rotate(
+                  angle: _rotateAnimation.value * 2 * math.pi,
+                  child: Container(
+                    width: radius * 2.5,
+                    height: radius * 2.5,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          Colors.transparent,
+                          _getPhaseColor().withOpacity(0.1),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            );
-          },
+                );
+              },
+            ),
+          ),
         ),
         
         // Central circle
@@ -903,16 +908,17 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     final role = isCurrentPlayer && isImposterInRound ? '🎭' : '';
     final canSelect = _gamePhase == 'Voting' && !isCurrentPlayer;
     
-    return Semantics(
-      button: canSelect,
-      enabled: canSelect,
-      label: isCurrentPlayer 
-        ? 'You: ${player.name}, Role: $role'
-        : canSelect
-          ? 'Select ${player.name} for voting${isSelected ? ', currently selected' : ''}'
-          : '${player.name}${hasVoted ? ', has voted' : ''}',
-      child: GestureDetector(
-        onTap: canSelect ? () => _selectPlayer(player.id) : null,
+    return GestureDetector(
+      onTap: canSelect ? () => _selectPlayer(player.id) : null,
+      behavior: HitTestBehavior.opaque,
+      child: Semantics(
+        button: canSelect,
+        enabled: canSelect,
+        label: isCurrentPlayer 
+          ? 'You: ${player.name}, Role: $role'
+          : canSelect
+            ? 'Select ${player.name} for voting${isSelected ? ', currently selected' : ''}'
+            : '${player.name}${hasVoted ? ', has voted' : ''}',
         child: AnimatedBuilder(
           animation: _playerSelectAnimation,
           builder: (context, child) {
@@ -936,18 +942,32 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
                             ? [Colors.amber, Colors.orange]
                             : isSelected
                                 ? [Colors.red, Colors.pink]
-                                : [Colors.indigo, Colors.purple],
+                                : canSelect
+                                    ? [Colors.blue, Colors.cyan]
+                                    : [Colors.indigo, Colors.purple],
                       ),
                       border: Border.all(
-                        color: hasVoted ? Colors.green : Colors.white30,
-                        width: isSelected ? 4 : 2,
+                        color: hasVoted 
+                            ? Colors.green 
+                            : isSelected 
+                                ? Colors.red 
+                                : canSelect 
+                                    ? Colors.white 
+                                    : Colors.white30,
+                        width: isSelected ? 4 : canSelect ? 3 : 2,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: (isCurrentPlayer ? Colors.amber : Colors.indigo)
+                          color: (isCurrentPlayer 
+                              ? Colors.amber 
+                              : isSelected 
+                                  ? Colors.red 
+                                  : canSelect 
+                                      ? Colors.blue 
+                                      : Colors.indigo)
                               .withOpacity(0.5),
-                          blurRadius: isSelected ? 20 : 10,
-                          spreadRadius: isSelected ? 2 : 0,
+                          blurRadius: isSelected ? 20 : canSelect ? 15 : 10,
+                          spreadRadius: isSelected ? 2 : canSelect ? 1 : 0,
                         ),
                       ],
                     ),
@@ -1097,6 +1117,63 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   /// Build phase-specific action buttons
   Widget _buildPhaseActions(ThemeData theme) {
     switch (_gamePhase) {
+      case 'HintSubmission':
+        return Column(
+          children: [
+            // Phase instruction
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.cyan.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.cyan.withOpacity(0.3)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.people_rounded, color: Colors.cyan, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Waiting for all players to submit their hints...',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.cyan,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Hints progress
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.cyan.withOpacity(0.05),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Hints Submitted: ${_playerHints.length}/${widget.lobby.players.length}',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: Colors.cyan,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(
+                    value: _playerHints.length / widget.lobby.players.length,
+                    backgroundColor: Colors.white10,
+                    valueColor: AlwaysStoppedAnimation(Colors.cyan),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+        
       case 'Mystery':
         return Column(
           children: [
@@ -1168,7 +1245,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Share suspicions and gather information from others',
+                      'Review hints and discuss suspicions',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: Colors.blue,
                         fontStyle: FontStyle.italic,
@@ -1178,6 +1255,64 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
                 ],
               ),
             ),
+            const SizedBox(height: 12),
+            // Show all hints
+            if (_playerHints.isNotEmpty)
+              Container(
+                constraints: const BoxConstraints(maxHeight: 150),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.blue.withOpacity(0.2)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '💭 Everyone\'s Hints:',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: Colors.blue,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: _playerHints.length,
+                        itemBuilder: (context, index) {
+                          final playerId = _playerHints.keys.elementAt(index);
+                          final hint = _playerHints[playerId]!;
+                          final player = widget.lobby.players.firstWhere((p) => p.id == playerId);
+                          final isCurrentPlayer = playerId == widget.currentPlayerId;
+
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: RichText(
+                              text: TextSpan(
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: '${player.name}: ',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: isCurrentPlayer ? Colors.cyan : Colors.white,
+                                    ),
+                                  ),
+                                  TextSpan(text: '"$hint"'),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -1341,8 +1476,8 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   /// Get color for current phase
   Color _getPhaseColor() {
     switch (_gamePhase) {
-      case 'Mystery':
-        return Colors.amber;
+      case 'HintSubmission':
+        return Colors.cyan;
       case 'Discussion':
         return Colors.blue;
       case 'Voting':
@@ -1357,8 +1492,8 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   /// Get icon for current phase
   IconData _getPhaseIcon() {
     switch (_gamePhase) {
-      case 'Mystery':
-        return Icons.search_rounded;
+      case 'HintSubmission':
+        return Icons.lightbulb_rounded;
       case 'Discussion':
         return Icons.forum_rounded;
       case 'Voting':
@@ -1370,8 +1505,8 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     }
   }
 
-  /// Show word reveal dialog for current round
-  void _showWordRevealDialog() {
+  /// Show hint submission dialog for current round
+  void _showWordRevealDialog() async {
     final playerWord = GameLogic.getPlayerWordForRound(
       roundSetups: _roundSetups,
       roundNumber: _currentRound,
@@ -1384,19 +1519,85 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
       playerId: widget.currentPlayerId,
     );
 
-    showDialog(
+    // Show hint submission dialog
+    final hint = await showHintSubmissionDialog(
       context: context,
-      barrierDismissible: false,
-      builder: (context) => _WordRevealDialog(
-        isImposter: isImposter,
-        word: playerWord ?? '',
-        roundNumber: _currentRound,
-        onDismiss: () {
-          Navigator.of(context).pop();
-          _startMysteryPhase();
-        },
-      ),
+      word: playerWord,
+      isImposter: isImposter,
+      roundNumber: _currentRound,
     );
+
+    if (hint != null && mounted) {
+      // Store the player's hint
+      setState(() {
+        _playerHints[widget.currentPlayerId] = hint;
+      });
+
+      _addGameEvent("💭 You submitted your hint", "action", Colors.purple);
+
+      // Simulate other players submitting hints
+      _simulateOtherHints();
+
+      // Start hint submission phase
+      _startHintSubmissionPhase();
+    }
+  }
+
+  /// Simulate other players submitting hints
+  void _simulateOtherHints() {
+    final hintTemplates = [
+      'Something round',
+      'Very common',
+      'Found in nature',
+      'Used daily',
+      'Has multiple uses',
+      'Can be large or small',
+      'Made by humans',
+      'Found everywhere',
+      'Essential item',
+      'Popular thing',
+    ];
+
+    final otherPlayers = widget.lobby.players
+        .where((p) => p.id != widget.currentPlayerId)
+        .toList();
+
+    for (int i = 0; i < otherPlayers.length; i++) {
+      Future.delayed(Duration(seconds: 1 + i), () {
+        if (mounted && _gamePhase == 'HintSubmission') {
+          final hint = hintTemplates[i % hintTemplates.length];
+
+          setState(() {
+            _playerHints[otherPlayers[i].id] = hint;
+          });
+
+          _addGameEvent(
+            "${otherPlayers[i].name} submitted a hint",
+            "info",
+            Colors.grey,
+          );
+
+          // Check if all players submitted hints
+          if (_playerHints.length >= widget.lobby.players.length) {
+            Future.delayed(const Duration(seconds: 1), () {
+              if (mounted) {
+                _startDiscussionPhase();
+              }
+            });
+          }
+        }
+      });
+    }
+  }
+
+  /// Start hint submission phase
+  void _startHintSubmissionPhase() {
+    setState(() {
+      _gamePhase = 'HintSubmission';
+      _timeRemaining = 60;
+    });
+
+    _addGameEvent("💭 Waiting for all hints...", "info", Colors.cyan);
   }
 
   /// Show end game dialog
