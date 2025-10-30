@@ -704,204 +704,82 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     );
   }
 
-  /// Build enhanced game area with mystical circle
+  /// Build enhanced game area with player grid (performant)
   Widget _buildGameArea(Size screenSize, ThemeData theme, ColorScheme colorScheme) {
-    // Responsive radius calculation
-    final isLandscape = screenSize.width > screenSize.height;
-    final baseSize = isLandscape ? screenSize.height : screenSize.width;
-    final radius = math.min(baseSize * 0.32, 180.0); // Max radius for large screens
-    
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        // Mystical background effects
-        Positioned.fill(
-          child: Center(
-            child: AnimatedBuilder(
-              animation: _rotateAnimation,
-              builder: (context, child) {
-                return Transform.rotate(
-                  angle: _rotateAnimation.value * 2 * math.pi,
-                  child: Container(
-                    width: radius * 2.5,
-                    height: radius * 2.5,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: RadialGradient(
-                        colors: [
-                          Colors.transparent,
-                          _getPhaseColor().withOpacity(0.1),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-        
-        // Central circle
-        Center(
-          child: AnimatedBuilder(
-            animation: _pulseAnimation,
-            builder: (context, child) {
-              return Transform.scale(
-                scale: _pulseAnimation.value,
-                child: Container(
-                  width: radius * 2,
-                  height: radius * 2,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        _getPhaseColor().withOpacity(0.1),
-                        _getPhaseColor().withOpacity(0.05),
-                        Colors.transparent,
-                      ],
-                    ),
-                    border: Border.all(
-                      color: _getPhaseColor().withOpacity(0.3),
-                      width: 3,
-                    ),
-                  ),
-                  child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 40,
-                          color: _getPhaseColor().withOpacity(0.7),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Secret Circle',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: _getPhaseColor().withOpacity(0.2),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            _gamePhase,
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: _getPhaseColor(),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        
-        // Players around the circle
-        ...widget.lobby.players.asMap().entries.map((entry) {
-          final index = entry.key;
-          final player = entry.value;
-          final position = _getPlayerPosition(index, radius + 80, screenSize);
-          final isCurrentPlayer = player.id == widget.currentPlayerId;
-          final isSelected = _selectedPlayer == player.id;
-          final hasVoted = _playerVotes.containsKey(player.id);
-          
-          return Positioned(
-            left: position.dx - 40,
-            top: position.dy - 40,
-            child: _buildEnhancedPlayerAvatar(
-              player, isCurrentPlayer, isSelected, hasVoted, theme, index,
-            ),
-          );
-        }).toList(),
-        
-        // Mystery text overlay
-        if (_gamePhase == 'Mystery')
-          Positioned(
-            bottom: 100,
-            left: 20,
-            right: 20,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.amber.withOpacity(0.3)),
-                ),
-                child: Text(
-                  _mysteryText,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: Colors.amber,
-                    fontStyle: FontStyle.italic,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          ),
+    final isSmallScreen = screenSize.width < 600;
 
-        // Phase transition overlay
-        AnimatedBuilder(
-          animation: _phaseTransitionAnimation,
-          builder: (context, child) {
-            if (_phaseTransitionAnimation.value == 0.0) return const SizedBox.shrink();
-            
-            return Positioned.fill(
-              child: Container(
-                color: Colors.black.withOpacity(0.8 * _phaseTransitionAnimation.value),
-                child: Center(
-                  child: Transform.scale(
-                    scale: _phaseTransitionAnimation.value,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
-                      decoration: BoxDecoration(
-                        color: _getPhaseColor().withOpacity(0.9),
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: _getPhaseColor().withOpacity(0.5),
-                            blurRadius: 30,
-                            spreadRadius: 10,
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            _getPhaseIcon(),
-                            size: 48,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _gamePhase,
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            // Phase indicator
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                color: _getPhaseColor().withOpacity(0.12),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _getPhaseColor(), width: 1.5),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(_getPhaseIcon(), color: _getPhaseColor(), size: 22),
+                  const SizedBox(width: 8),
+                  Text(
+                    _gamePhase,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: _getPhaseColor(),
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
+                ],
               ),
-            );
-          },
+            ),
+
+            const SizedBox(height: 16),
+
+            // Players grid
+            Expanded(
+              child: GridView.builder(
+                key: const PageStorageKey('players-grid'),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: isSmallScreen ? 2 : 3,
+                  childAspectRatio: isSmallScreen ? 0.9 : 1.0,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                ),
+                itemCount: widget.lobby.players.length,
+                itemBuilder: (context, index) {
+                  final player = widget.lobby.players[index];
+                  final isCurrentPlayer = player.id == widget.currentPlayerId;
+                  final isSelected = _selectedPlayer == player.id;
+                  final hasVoted = _playerVotes.containsKey(player.id);
+                  final canSelect = _gamePhase == 'Voting' && !isCurrentPlayer;
+
+                  final isImposterInRound = GameLogic.isPlayerImposterInRound(
+                    roundSetups: _roundSetups,
+                    roundNumber: _currentRound,
+                    playerId: player.id,
+                  );
+
+                  return PlayerCard(
+                    key: ValueKey(player.id),
+                    name: player.name,
+                    isCurrentPlayer: isCurrentPlayer,
+                    isSelected: isSelected,
+                    hasVoted: hasVoted,
+                    canSelect: canSelect,
+                    isImposterInRound: isImposterInRound,
+                    onTap: canSelect ? () => _selectPlayer(player.id) : null,
+                    theme: theme,
+                  );
+                },
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -1762,6 +1640,219 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
                 ),
               );
             },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PlayerCard extends StatelessWidget {
+  final String name;
+  final bool isCurrentPlayer;
+  final bool isSelected;
+  final bool hasVoted;
+  final bool canSelect;
+  final bool isImposterInRound;
+  final VoidCallback? onTap;
+  final ThemeData theme;
+
+  const PlayerCard({
+    super.key,
+    required this.name,
+    required this.isCurrentPlayer,
+    required this.isSelected,
+    required this.hasVoted,
+    required this.canSelect,
+    required this.isImposterInRound,
+    required this.onTap,
+    required this.theme,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: isCurrentPlayer
+                ? [Colors.amber.withOpacity(0.28), Colors.orange.withOpacity(0.28)]
+                : isSelected
+                    ? [Colors.red.withOpacity(0.36), Colors.pink.withOpacity(0.36)]
+                    : canSelect
+                        ? [Colors.blue.withOpacity(0.28), Colors.cyan.withOpacity(0.28)]
+                        : [Colors.indigo.withOpacity(0.18), Colors.purple.withOpacity(0.18)],
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: hasVoted
+                ? Colors.green
+                : isSelected
+                    ? Colors.red
+                    : canSelect
+                        ? Colors.white
+                        : Colors.white30,
+            width: isSelected ? 4 : canSelect ? 3 : 2,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (isCurrentPlayer
+                      ? Colors.amber
+                      : isSelected
+                          ? Colors.red
+                          : canSelect
+                              ? Colors.blue
+                              : Colors.indigo)
+                  .withOpacity(0.35),
+              blurRadius: isSelected ? 16 : canSelect ? 12 : 8,
+              spreadRadius: isSelected ? 2 : canSelect ? 1 : 0,
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // Avatar
+              Container(
+                width: 70,
+                height: 70,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: isCurrentPlayer
+                        ? [Colors.amber, Colors.orange]
+                        : isSelected
+                            ? [Colors.red, Colors.pink]
+                            : canSelect
+                                ? [Colors.blue, Colors.cyan]
+                                : [Colors.indigo, Colors.purple],
+                  ),
+                  border: Border.all(color: Colors.white, width: 3),
+                ),
+                child: Stack(
+                  children: [
+                    Center(
+                      child: Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : '?',
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (hasVoted)
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: Colors.green,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: const Icon(Icons.check, size: 14, color: Colors.white),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Name
+              Text(
+                name,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: Colors.white,
+                  fontWeight: isCurrentPlayer ? FontWeight.bold : FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+
+              const SizedBox(height: 4),
+
+              // Badges
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (isCurrentPlayer)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withOpacity(0.3),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.amber),
+                      ),
+                      child: Text(
+                        'YOU',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: Colors.amber,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                  if (isCurrentPlayer && isImposterInRound)
+                    const SizedBox(width: 4),
+                  if (isCurrentPlayer && isImposterInRound)
+                    const Text('🎭', style: TextStyle(fontSize: 16)),
+                  if (canSelect && !isCurrentPlayer)
+                    Container(
+                      margin: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.withOpacity(0.3),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.blue),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.touch_app, size: 12, color: Colors.blue),
+                          const SizedBox(width: 4),
+                          Text(
+                            'TAP',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: Colors.blue,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (isSelected)
+                    Container(
+                      margin: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withOpacity(0.3),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red),
+                      ),
+                      child: Text(
+                        'SELECTED',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: Colors.red,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
