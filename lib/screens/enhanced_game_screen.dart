@@ -75,6 +75,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   bool _showPhaseOverlay = false; // Show phase transition overlay
   String _phaseOverlayText = '';
   IconData _phaseOverlayIcon = Icons.info;
+  Set<String> _eliminatedThisRound = {};
 
   @override
   void initState() {
@@ -263,6 +264,12 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
       return;
     }
     
+    // Skip if already eliminated (edge-case)
+    if (_eliminatedThisRound.contains(mostVotedPlayer)) {
+      _addGameEvent("ℹ️ Ignored vote for eliminated player.", "reveal", Colors.grey);
+      return;
+    }
+
     // Check if voted player is the imposter
     final isImposter = GameLogic.isVotedPlayerImposter(
       roundSetups: _roundSetups,
@@ -293,9 +300,51 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
         }
       });
     } else {
-      // Wrong player voted out
-      _addGameEvent("❌ $votedPlayerName was NOT the imposter!", "reveal", Colors.red);
-      _addGameEvent("😈 The imposter remains hidden...", "reveal", Colors.red);
+      // Eliminate wrong player and notify everyone
+      setState(() {
+        _eliminatedThisRound.add(mostVotedPlayer);
+      });
+
+      _addGameEvent("❌ $votedPlayerName was NOT the imposter! Eliminated.", "reveal", Colors.red);
+
+      // Show a brief dialog to notify elimination
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Player Eliminated'),
+          content: Text('$votedPlayerName was not the imposter and has been eliminated.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      ).then((_) {
+        // If only imposter remains, imposter wins
+        final imposterId = GameLogic.getImposterForRound(
+          roundSetups: _roundSetups,
+          roundNumber: _currentRound,
+        );
+        final remaining = widget.lobby.players
+            .where((p) => !_eliminatedThisRound.contains(p.id))
+            .toList();
+        if (remaining.length == 1 && remaining.first.id == imposterId) {
+          final impName = remaining.first.name;
+          _addGameEvent("😈 $impName remains. Imposter wins!", "reveal", Colors.red);
+          _showEndGameDialog(playerWin: false, imposterName: impName);
+          return;
+        }
+
+        // Otherwise, reset votes/hints and loop the same round again starting with hints
+        setState(() {
+          _playerVotes.clear();
+          _playerHints.clear();
+          _selectedPlayer = null;
+        });
+        _showWordRevealDialog();
+      });
     }
   }
 
@@ -373,6 +422,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
       _playerVotes.clear();
       _playerHints.clear();
       _selectedPlayer = null;
+      _eliminatedThisRound.clear();
     });
     
     _addGameEvent("🔄 Round $_currentRound begins", "info", Colors.green);
@@ -432,43 +482,27 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
 
   /// Simulate other players voting
   void _simulateOtherVotes() {
-    // Use game logic to simulate AI votes
+    // Use game logic to simulate AI votes (exclude eliminated)
+    final activePlayers = widget.lobby.players
+        .where((p) => !_eliminatedThisRound.contains(p.id))
+        .toList();
     final aiVotes = GameLogic.simulateAIVotes(
-      players: widget.lobby.players,
+      players: activePlayers,
       currentPlayerId: widget.currentPlayerId,
-      currentPlayerVote: _selectedPlayer,
+      currentPlayerVote: _playerVotes[widget.currentPlayerId],
       roundNumber: _currentRound,
       roundSetups: _roundSetups,
     );
-    
-    final otherPlayers = widget.lobby.players
-        .where((p) => p.id != widget.currentPlayerId)
-        .toList();
-    
-    for (int i = 0; i < otherPlayers.length; i++) {
-      Future.delayed(Duration(seconds: 1 + i), () {
-        if (mounted && _gamePhase == 'Voting') {
-          final playerId = otherPlayers[i].id;
-          final votedFor = aiVotes[playerId];
-          
-          if (votedFor != null) {
-            setState(() {
-              _playerVotes[playerId] = votedFor;
-            });
-            
-            _addGameEvent("${otherPlayers[i].name} has voted", "vote", Colors.grey);
-            
-            // Check if all voted
-            if (_playerVotes.length >= widget.lobby.players.length) {
-              _gameTimer?.cancel();
-              Future.delayed(const Duration(seconds: 1), () {
-                if (mounted) _startRevealPhase();
-              });
-            }
-          }
-        }
-      });
-    }
+
+    setState(() {
+      _playerVotes.addAll(aiVotes);
+    });
+
+    // Proceed to reveal after short delay
+    _gameTimer?.cancel();
+    Future.delayed(const Duration(seconds: 1), () {
+      if (mounted) _startRevealPhase();
+    });
   }
 
   /// Get current player
@@ -707,6 +741,9 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   /// Build enhanced game area with player grid (performant)
   Widget _buildGameArea(Size screenSize, ThemeData theme, ColorScheme colorScheme) {
     final isSmallScreen = screenSize.width < 600;
+    final visiblePlayers = widget.lobby.players
+        .where((p) => !_eliminatedThisRound.contains(p.id))
+        .toList();
 
     return RepaintBoundary(
       child: Padding(
@@ -749,9 +786,9 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
                 ),
-                itemCount: widget.lobby.players.length,
+                itemCount: visiblePlayers.length,
                 itemBuilder: (context, index) {
-                  final player = widget.lobby.players[index];
+                  final player = visiblePlayers[index];
                   final isCurrentPlayer = player.id == widget.currentPlayerId;
                   final isSelected = _selectedPlayer == player.id;
                   final hasVoted = _playerVotes.containsKey(player.id);
@@ -1448,7 +1485,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     ];
 
     final otherPlayers = widget.lobby.players
-        .where((p) => p.id != widget.currentPlayerId)
+        .where((p) => p.id != widget.currentPlayerId && !_eliminatedThisRound.contains(p.id))
         .toList();
 
     for (int i = 0; i < otherPlayers.length; i++) {
