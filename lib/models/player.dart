@@ -55,6 +55,8 @@ class Player {
       'isReady': isReady,
       'isHost': isHost,
       'status': status.name,
+      'submittedWords': submittedWords,
+      'roundSetups': roundSetups.map((roundSetup) => roundSetup.toJson()).toList(),
     };
   }
 

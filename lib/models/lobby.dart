@@ -19,6 +19,12 @@ class Lobby {
   
   /// List of players currently in the lobby
   final List<Player> players;
+
+  // List of words submitted by players
+  final Map<String, List<String>> submittedWords;
+
+  // List of round setups
+  final List<RoundSetup> roundSetups;
   
   /// Whether the game has started
   final bool isGameStarted;
@@ -39,6 +45,8 @@ class Lobby {
     this.isGameStarted = false,
     this.status = LobbyStatus.waiting,
     required this.createdAt,
+    this.submittedWords = const {},
+    this.roundSetups = const [],
   });
 
   /// Gets the current number of players in the lobby
@@ -73,6 +81,8 @@ class Lobby {
     bool? isGameStarted,
     LobbyStatus? status,
     DateTime? createdAt,
+    Map<String, List<String>>? submittedWords,
+    List<RoundSetup>? roundSetups,
   }) {
     return Lobby(
       id: id ?? this.id,
@@ -84,6 +94,8 @@ class Lobby {
       isGameStarted: isGameStarted ?? this.isGameStarted,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
+      submittedWords: submittedWords ?? this.submittedWords,
+      roundSetups: roundSetups ?? this.roundSetups,
     );
   }
 
@@ -133,6 +145,8 @@ class Lobby {
       'isGameStarted': isGameStarted,
       'status': status.name,
       'createdAt': createdAt.toIso8601String(),
+      'submittedWords': submittedWords,
+      'roundSetups': roundSetups.map((roundSetup) => roundSetup.toJson()).toList(),
     };
   }
 
@@ -167,7 +181,7 @@ class Lobby {
 
   @override
   String toString() {
-    return 'Lobby(id: $id, inviteCode: $inviteCode, players: ${currentPlayerCount}/$maxPlayers, status: $status)';
+    return 'Lobby(id: $id, inviteCode: $inviteCode, players: ${currentPlayerCount}/$maxPlayers, status: $status, submittedWords: $submittedWords, roundSetups: $roundSetups)';
   }
 }
 
@@ -229,4 +243,40 @@ extension LobbyStatusExtension on LobbyStatus {
         return '#EF4444'; // Red
     }
   }
+}
+
+/// Data for a round: Imposter, word, and mapping of playerId to the word they see
+class RoundSetup {
+  /// Round number
+  final int roundNumber;
+
+  /// Imposter ID
+  final String imposterId;
+
+  /// Word for the round
+  final String word;
+
+  /// Map of playerId -> word (if imposter, could be empty or a fake word)
+  final Map<String, String> playerWordMap;
+
+  const RoundSetup({
+    required this.roundNumber,
+    required this.imposterId,
+    required this.word,
+    required this.playerWordMap,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'roundNumber': roundNumber,
+    'imposterId': imposterId,
+    'word': word,
+    'playerWordMap': playerWordMap,
+  };
+
+  factory RoundSetup.fromJson(Map<String, dynamic> json) => RoundSetup(
+    roundNumber: json['roundNumber'] as int,
+    imposterId: json['imposterId'] as String,
+    word: json['word'] as String,
+    playerWordMap: Map<String,String>.from(json['playerWordMap'] as Map),
+  );
 }
