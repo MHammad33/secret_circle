@@ -72,6 +72,9 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   String? _errorMessage;
   bool _gameEnded = false;
   String? _gameResult; // "imposter_caught" or "imposter_wins"
+  bool _showPhaseOverlay = false; // Show phase transition overlay
+  String _phaseOverlayText = '';
+  IconData _phaseOverlayIcon = Icons.info;
 
   @override
   void initState() {
@@ -196,6 +199,10 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     
     _addGameEvent("💬 Discussion phase - Share your suspicions", "info", Colors.blue);
     _startTimer();
+    _showPhaseTransitionOverlay(
+      '💬 DISCUSSION PHASE\nShare your suspicions',
+      Icons.forum_rounded,
+    );
   }
 
   /// Start the voting phase
@@ -212,6 +219,10 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     
     _addGameEvent("🗳️ Voting phase - Choose wisely", "info", Colors.orange);
     _startTimer();
+    _showPhaseTransitionOverlay(
+      '🗳️ VOTING PHASE\nChoose the imposter wisely',
+      Icons.how_to_vote_rounded,
+    );
   }
 
   /// Reveal phase with dramatic results
@@ -1676,6 +1687,83 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
             child: const Text('Back to Lobby'),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Show phase transition overlay
+  void _showPhaseTransitionOverlay(String text, IconData icon) {
+    if (_showPhaseOverlay) return; // Prevent repeated show calls while overlay is active
+    setState(() {
+      _showPhaseOverlay = true;
+      _phaseOverlayText = text;
+      _phaseOverlayIcon = icon;
+    });
+    Future.delayed(const Duration(milliseconds: 2000), () {
+      if (mounted) {
+        setState(() { _showPhaseOverlay = false; });
+      }
+    });
+  }
+
+  /// Build phase overlay widget
+  Widget _buildPhaseOverlay(ThemeData theme) {
+    return AnimatedOpacity(
+      opacity: _showPhaseOverlay ? 1.0 : 0.0,
+      duration: const Duration(milliseconds: 500),
+      child: Container(
+        color: Colors.black.withOpacity(0.7),
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.5, end: 1.0),
+            duration: const Duration(milliseconds: 500),
+            builder: (context, scale, child) {
+              return Transform.scale(
+                scale: scale,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 32),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: _gamePhase == 'Discussion'
+                          ? [Colors.blue.withOpacity(0.9), Colors.cyan.withOpacity(0.9)]
+                          : [Colors.orange.withOpacity(0.9), Colors.deepOrange.withOpacity(0.9)],
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.3),
+                      width: 2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (_gamePhase == 'Discussion' ? Colors.blue : Colors.orange).withOpacity(0.5),
+                        blurRadius: 30,
+                        spreadRadius: 10,
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(_phaseOverlayIcon, size: 64, color: Colors.white),
+                      const SizedBox(height: 16),
+                      Text(
+                        _phaseOverlayText,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 28,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
