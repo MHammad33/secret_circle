@@ -64,7 +64,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   Map<String, String> _playerHints = {}; // playerId -> hint
   String? _selectedPlayer;
   bool _isNightPhase = false;
-  int _timeRemaining = 90;
+  int _timeRemaining = 3; // 90
   Timer? _gameTimer;
   String _mysteryText = "A secret lies within the circle...";
   List<RoundSetup> _roundSetups = [];
@@ -76,6 +76,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
   String _phaseOverlayText = '';
   IconData _phaseOverlayIcon = Icons.info;
   Set<String> _eliminatedThisRound = {};
+  int _caughtImposters = 0; // number of rounds where imposter was caught
 
   @override
   void initState() {
@@ -284,18 +285,36 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
     HapticFeedback.heavyImpact();
     
     if (isImposter) {
-      // Imposter was caught - players win!
+      // Imposter caught: end ONLY this round
       _addGameEvent("✅ $votedPlayerName was the imposter!", "reveal", Colors.green);
-      _addGameEvent("🎉 The group wins!", "reveal", Colors.green);
-      
-      setState(() {
-        _gameEnded = true;
-        _gameResult = "imposter_caught";
-      });
-      
-      // Show end game dialog
-      Future.delayed(const Duration(seconds: 3), () {
-        if (mounted) {
+      _caughtImposters += 1;
+
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Imposter Caught'),
+          content: Text('You found the imposter for Round $_currentRound: $votedPlayerName.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Next'),
+            ),
+          ],
+        ),
+      ).then((_) {
+        // Advance to next round or end if last round
+        if (_currentRound < _totalRounds) {
+          setState(() {
+            _currentRound += 1;
+            _playerVotes.clear();
+            _playerHints.clear();
+            _selectedPlayer = null;
+            _eliminatedThisRound.clear();
+          });
+          _showWordRevealDialog();
+        } else {
+          // Last round completed: show final end dialog (players win last round)
           _showEndGameDialog(playerWin: true, imposterName: votedPlayerName);
         }
       });
@@ -322,7 +341,7 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
           ],
         ),
       ).then((_) {
-        // If only imposter remains, imposter wins
+        // If only imposter remains, imposter wins the round/game
         final imposterId = GameLogic.getImposterForRound(
           roundSetups: _roundSetups,
           roundNumber: _currentRound,
@@ -333,7 +352,35 @@ class _EnhancedGameScreenState extends State<EnhancedGameScreen>
         if (remaining.length == 1 && remaining.first.id == imposterId) {
           final impName = remaining.first.name;
           _addGameEvent("😈 $impName remains. Imposter wins!", "reveal", Colors.red);
-          _showEndGameDialog(playerWin: false, imposterName: impName);
+          if (_currentRound < _totalRounds) {
+            // End this round with imposter win, then proceed to next
+            showDialog(
+              context: context,
+              barrierDismissible: false,
+              builder: (ctx2) => AlertDialog(
+                title: const Text('Imposter Wins Round'),
+                content: Text('Imposter $impName wins Round $_currentRound.'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx2).pop(),
+                    child: const Text('Next'),
+                  ),
+                ],
+              ),
+            ).then((_) {
+              setState(() {
+                _currentRound += 1;
+                _playerVotes.clear();
+                _playerHints.clear();
+                _selectedPlayer = null;
+                _eliminatedThisRound.clear();
+              });
+              _showWordRevealDialog();
+            });
+          } else {
+            // Last round: end game with imposter win
+            _showEndGameDialog(playerWin: false, imposterName: impName);
+          }
           return;
         }
 
